@@ -5,26 +5,25 @@
 <title>Гномоград 2.0</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-  body { font-family: sans-serif; margin: 0; background: #2b2b1f; color: #eee; }
-  #bar { display:flex; gap:16px; padding:8px 12px; background:#4a3b2a; font-size:14px; }
-  #bar b { color:#ffd76e; }
-  #wrap { display:flex; }
-  #map { display:grid; grid-template-columns: repeat(30, 26px); gap:1px; padding:8px;
-       transform: rotateX(60deg) rotateZ(45deg);
-       transform-style: preserve-3d;
-       margin: 250px auto 350px; }
-.cell { transform-style: preserve-3d; }
-.cell img { transform: rotateZ(-45deg) rotateX(-60deg); }
-  .cell { width:26px; height:26px; background:#5d7345; font-size:15px;
-          display:flex; align-items:center; justify-content:center; cursor:pointer; }
-  .cell.own { background:#8a6d3b; }
-  .cell.foe { background:#7a4a4a; cursor:default; }
-  #log { width:260px; padding:10px; font-size:13px; max-height:90vh; overflow-y:auto; }
-  .ev { margin-bottom:6px; opacity:.85; }
-  #auth, #nick { max-width:320px; margin:80px auto; text-align:center; }
-  input, select, button { padding:6px; margin:4px; }
-  button { cursor:pointer; background:#ffd76e; border:none; border-radius:4px; }
-  #menu { position:fixed; background:#4a3b2a; padding:10px; border-radius:6px; display:none; z-index:10; }
+  body { font-family: sans-serif; margin: 0; background: #2b2b1f; color: #eee; overflow: hidden; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 16px; padding: 8px 12px;
+         background: #4a3b2a; font-size: 14px; z-index: 500; }
+  #bar b { color: #ffd76e; }
+  #viewport { position: fixed; inset: 0; overflow: hidden; cursor: grab; }
+  #viewport.dragging { cursor: grabbing; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  #ground { position: absolute; left: -4560px; top: -2850px; width: 14000px; height: 9500px;
+    background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='38' height='19'><path d='M0,-9.5L19,0L0,9.5L-19,0Z M19,0L38,9.5L19,19L0,9.5Z M0,9.5L19,19L0,28.5L-19,19Z M38,-9.5L57,0L38,9.5L19,0Z M38,9.5L57,19L38,28.5L19,19Z' fill='%235d7345' stroke='%232e3523' stroke-width='1'/></svg>");
+    background-size: 38px 19px; pointer-events: none; }
+  .bld { position: absolute; transform: translateY(-100%); cursor: pointer; }
+  #log { position: fixed; right: 0; top: 40px; width: 240px; padding: 10px; font-size: 13px;
+         max-height: 80vh; overflow-y: auto; background: rgba(43,43,31,.85); z-index: 400; }
+  .ev { margin-bottom: 6px; opacity: .85; }
+  #auth, #nick { max-width: 320px; margin: 80px auto; text-align: center; }
+  input, select, button { padding: 6px; margin: 4px; }
+  button { cursor: pointer; background: #ffd76e; border: none; border-radius: 4px; }
+  #menu { position: fixed; background: #4a3b2a; padding: 10px; border-radius: 6px;
+          display: none; z-index: 1000; }
 </style>
 </head>
 <body>
@@ -44,11 +43,11 @@
 </div>
 
 <div id="game" style="display:none">
-  <div id="bar"></div>
-  <div id="wrap">
-    <div id="map"></div>
-    <div id="log"></div>
+  <div id="viewport">
+    <div id="world"><div id="ground"></div></div>
   </div>
+  <div id="bar"></div>
+  <div id="log"></div>
 </div>
 
 <div id="menu"></div>
@@ -60,8 +59,28 @@ const SUPABASE_KEY = 'sb_publishable_akCSp4T_8Wa5qpI7PxO2_A_5OSNAgah';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const DISTRICT = 1;
+
+// --- изометрия ---
+const CELLS = 30;                  // клеток в ряду
+const TW = 38, TH = 19;            // размер ромба клетки (2:1)
+const PX = TW / 2, PY = TH / 2;
+const WORLD_SX = CELLS * PX;       // 570 — период мира по горизонтали
+const WORLD_SY = CELLS * PY;       // 285 — по вертикали
+const COPIES = [-3, -2, -1, 0, 1, 2, 3]; // копии мира для бесшовных краёв
+const IMG_W = 48;                  // ширина PNG постройки — крутите под размер основы
+
+const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
+  mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲', townhall:'🏛️' };
+const imgs = {
+  frog_hole_1: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
+  frog_hole_2: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png'
+};
+
 let me = null, buildings = [], cells = {};
 let menuAt = null;
+const cam = { u: 15, v: 15, z: 1 }; // камера: u = x−y, v = x+y, z — масштаб
+let curTx = 0, curTy = 0;
+let drag = null;
 
 async function auth(signUp) {
   const email = document.getElementById('email').value;
@@ -92,11 +111,10 @@ async function startGame() {
   document.getElementById('game').style.display = 'block';
 
   const bd = await sb.from('buildings').select('*');
-  buildings = bd.data;
+  buildings = bd.data || [];
 
   await refresh();
 
-  // realtime: чужие постройки появляются сразу
   sb.channel('map' + DISTRICT)
     .on('postgres_changes', { event: '*', schema: 'public',
       table: 'map_cells', filter: 'district=eq.' + DISTRICT },
@@ -114,7 +132,7 @@ async function refresh() {
   s.data.cells.forEach(c => cells[c.x + ':' + c.y] = c);
   document.getElementById('log').innerHTML =
     s.data.events.map(ev => `<div class="ev">• ${ev.details?.building || ev.kind}</div>`).join('');
-  renderMap(); renderBar();
+  renderBuildings(); renderBar(); applyCam();
 }
 
 function renderBar() {
@@ -126,57 +144,136 @@ function renderBar() {
      | Склад: ${inv || 'пусто'}`;
 }
 
-function renderMap() {
-  const map = document.getElementById('map');
-  map.innerHTML = '';
-  const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
-    mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒' };
-  const imgs = {
-  frog_hole_1: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
-  frog_hole_2: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png'
-};
-  for (let y = 0; y < 30; y++) for (let x = 0; x < 30; x++) {
-    const d = document.createElement('div');
-d.className = 'cell';
-d.style.zIndex = x + y;
-    const c = cells[x + ':' + y];
-    if (c) {
-  const img = imgs[c.building];
-  if (img) {
-    d.innerHTML = `<img src="${img}" style="width:44px;height:auto;display:block">`;
-  } else {
-    d.textContent = icons[c.building] || '🏠';
-    d.className += (c.owner === me.id) ? ' own' : ' foe';
-  }
-}
-    d.onclick = (e) => clickCell(x, y, c, e);
-    map.appendChild(d);
+// постройки: 5×5 копий мира, правильное перекрытие по глубине
+function renderBuildings() {
+  const world = document.getElementById('world');
+  world.querySelectorAll('.bld').forEach(el => el.remove());
+  for (const key in cells) {
+    const c = cells[key];
+    const [x, y] = key.split(':').map(Number);
+    for (const a of COPIES) for (const b of COPIES) {
+      const sx = (x - y) * PX + (a - b) * WORLD_SX;
+      const sy = (x + y) * PY + (a + b) * WORLD_SY;
+      const z = 1000 + (x + y) + CELLS * (a + b);
+      let el;
+      const img = imgs[c.building];
+      if (img) {
+        el = document.createElement('img');
+        el.src = img;
+        el.className = 'bld';
+        el.style.left = (sx - IMG_W / 2) + 'px';
+        el.style.top = sy + 'px';
+        el.style.width = IMG_W + 'px';
+        el.style.zIndex = z;
+      } else {
+        el = document.createElement('div');
+        el.className = 'bld';
+        el.textContent = icons[c.building] || '🏠';
+        el.style.left = sx + 'px';
+        el.style.top = sy + 'px';
+        el.style.fontSize = '20px';
+        el.style.transform = 'translate(-50%,-80%)';
+        el.style.zIndex = z;
+      }
+      el.dataset.x = x; el.dataset.y = y;
+      world.appendChild(el);
+    }
   }
 }
 
-function clickCell(x, y, c, e) {
+// --- камера ---
+function applyCam() {
+  cam.u = ((cam.u % CELLS) + CELLS) % CELLS;
+  cam.v = ((cam.v % CELLS) + CELLS) % CELLS;
+  curTx = innerWidth / 2 - cam.z * cam.u * PX;
+  curTy = innerHeight / 2 - cam.z * cam.v * PY;
+  document.getElementById('world').style.transform =
+    `translate(${curTx}px,${curTy}px) scale(${cam.z})`;
+}
+
+const vp = document.getElementById('viewport');
+vp.addEventListener('wheel', e => {
+  e.preventDefault();
+  const nz = Math.min(2.5, Math.max(0.4, cam.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  const wx = (e.clientX - curTx) / cam.z;
+  const wy = (e.clientY - curTy) / cam.z;
+  cam.z = nz;
+  cam.u = wx / PX + (innerWidth / 2 - e.clientX) / (nz * PX);
+  cam.v = wy / PY + (innerHeight / 2 - e.clientY) / (nz * PY);
+  applyCam();
+}, { passive: false });
+
+vp.addEventListener('mousedown', e => {
+  drag = { x: e.clientX, y: e.clientY, moved: false };
+  vp.classList.add('dragging');
+});
+window.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+  if (drag.moved) {
+    cam.u -= dx / (cam.z * PX);
+    cam.v -= dy / (cam.z * PY);
+    applyCam();
+  }
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+window.addEventListener('mouseup', e => {
+  const wasDrag = drag;
+  drag = null;
+  vp.classList.remove('dragging');
+  if (wasDrag && !wasDrag.moved) handleClick(e);
+});
+window.addEventListener('resize', applyCam);
+
+// клик: по постройке — её меню, по траве — считаем клетку математикой
+function handleClick(e) {
+  const t = e.target;
+  if (t.classList && t.classList.contains('bld')) {
+    const x = +t.dataset.x, y = +t.dataset.y;
+    openCellMenu(x, y, cells[x + ':' + y], e);
+    return;
+  }
+  const wx = (e.clientX - curTx) / cam.z;
+  const wy = (e.clientY - curTy) / cam.z;
+  const x = Math.round((wx / PX + wy / PY) / 2);
+  const y = Math.round((wy / PY - wx / PX) / 2);
+  const cx = ((x % CELLS) + CELLS) % CELLS;
+  const cy = ((y % CELLS) + CELLS) % CELLS;
+  openCellMenu(cx, cy, cells[cx + ':' + cy], e);
+}
+
+function openCellMenu(x, y, c, e) {
   const menu = document.getElementById('menu');
   if (menuAt) menuAt.style.display = 'none';
   menu.innerHTML = '';
-
   if (c && c.owner !== me.id) return; // чужое — пока просто смотрим
   if (c) {
-    const btn = document.createElement('button');
-    btn.textContent = 'Собрать урожай';
-    btn.onclick = () => act('do_collect', { d: DISTRICT, px: x, py: y });
-    menu.appendChild(btn);
+    const bdef = buildings.find(b => b.code === c.building);
+    const canCollect = bdef && ((bdef.produces && Object.keys(bdef.produces).length > 0) || bdef.gives_coins > 0);
+    if (canCollect) {
+      const btn = document.createElement('button');
+      btn.textContent = 'Собрать урожай';
+      btn.onclick = () => act('do_collect', { d: DISTRICT, px: x, py: y });
+      menu.appendChild(btn);
+    }
+    const btn2 = document.createElement('button');
+    btn2.style.display = 'block';
+    btn2.textContent = 'Снести постройку';
+    btn2.onclick = () => act('do_remove', { d: DISTRICT, px: x, py: y });
+    menu.appendChild(btn2);
   } else {
     buildings.forEach(b => {
       const btn = document.createElement('button');
       btn.style.display = 'block';
       btn.textContent = `${b.name} — ${b.price} мон.` +
-        (Object.keys(b.cost).length ? ' + ' + JSON.stringify(b.cost) : '');
+        (b.cost && Object.keys(b.cost).length ? ' + ' + JSON.stringify(b.cost) : '');
       btn.onclick = () => act('do_build', { d: DISTRICT, px: x, py: y, bcode: b.code });
       menu.appendChild(btn);
     });
   }
-  menu.style.left = e.clientX + 10 + 'px';
-  menu.style.top  = e.clientY + 10 + 'px';
+  menu.style.left = Math.min(e.clientX, innerWidth - 230) + 'px';
+  menu.style.top = Math.min(e.clientY, innerHeight - 130) + 'px';
   menu.style.display = 'block';
   menuAt = menu;
 }
