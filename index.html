@@ -137,11 +137,11 @@ function renderMap() {
     if (c) {
   const img = imgs[c.building];
   if (img) {
-    d.innerHTML = `<img src="${img}" style="width:24px;height:24px;display:block">`;
+    d.innerHTML = `<img src="${img}" style="width:34px;height:auto;display:block;margin:-6px 0 0 -4px">`;
   } else {
     d.textContent = icons[c.building] || '🏠';
+    d.className += (c.owner === me.id) ? ' own' : ' foe';
   }
-  d.className += (c.owner === me.id) ? ' own' : ' foe';
 }
     d.onclick = (e) => clickCell(x, y, c, e);
     map.appendChild(d);
