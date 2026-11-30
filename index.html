@@ -9,7 +9,10 @@
   #bar { display:flex; gap:16px; padding:8px 12px; background:#4a3b2a; font-size:14px; }
   #bar b { color:#ffd76e; }
   #wrap { display:flex; }
-  #map { display:grid; grid-template-columns: repeat(30, 26px); gap:1px; padding:8px; }
+  #map { display:grid; grid-template-columns: repeat(30, 26px); gap:1px; padding:8px;
+       transform: rotateX(60deg) rotateZ(45deg);
+       margin: 250px auto 350px; }
+.cell img { transform: rotateZ(-45deg) rotateX(-60deg); }
   .cell { width:26px; height:26px; background:#5d7345; font-size:15px;
           display:flex; align-items:center; justify-content:center; cursor:pointer; }
   .cell.own { background:#8a6d3b; }
@@ -132,12 +135,13 @@ function renderMap() {
 };
   for (let y = 0; y < 30; y++) for (let x = 0; x < 30; x++) {
     const d = document.createElement('div');
-    d.className = 'cell';
+d.className = 'cell';
+d.style.zIndex = x + y;
     const c = cells[x + ':' + y];
     if (c) {
   const img = imgs[c.building];
   if (img) {
-    d.innerHTML = `<img src="${img}" style="width:34px;height:auto;display:block;margin:-6px 0 0 -4px">`;
+    d.innerHTML = `<img src="${img}" style="width:44px;height:auto;display:block">`;
   } else {
     d.textContent = icons[c.building] || '🏠';
     d.className += (c.owner === me.id) ? ' own' : ' foe';
