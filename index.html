@@ -126,14 +126,23 @@ function renderMap() {
   map.innerHTML = '';
   const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
     mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒' };
+  const imgs = {
+  frog_hole_1: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
+  frog_hole_2: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png'
+};
   for (let y = 0; y < 30; y++) for (let x = 0; x < 30; x++) {
     const d = document.createElement('div');
     d.className = 'cell';
     const c = cells[x + ':' + y];
     if (c) {
-      d.textContent = icons[c.building] || '🏠';
-      d.className += (c.owner === me.id) ? ' own' : ' foe';
-    }
+  const img = imgs[c.building];
+  if (img) {
+    d.innerHTML = `<img src="${img}" style="width:24px;height:24px;display:block">`;
+  } else {
+    d.textContent = icons[c.building] || '🏠';
+  }
+  d.className += (c.owner === me.id) ? ' own' : ' foe';
+}
     d.onclick = (e) => clickCell(x, y, c, e);
     map.appendChild(d);
   }
