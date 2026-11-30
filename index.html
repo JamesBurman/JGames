@@ -12,9 +12,11 @@
   #viewport { position: fixed; inset: 0; overflow: hidden; cursor: grab; }
   #viewport.dragging { cursor: grabbing; }
   #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  #ground { position: absolute; left: -4560px; top: -2850px; width: 14000px; height: 9500px;
-    background-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='38' height='19'><path d='M0,-9.5L19,0L0,9.5L-19,0Z M19,0L38,9.5L19,19L0,9.5Z M0,9.5L19,19L0,28.5L-19,19Z M38,-9.5L57,0L38,9.5L19,0Z M38,9.5L57,19L38,28.5L19,19Z' fill='%235d7345' stroke='%232e3523' stroke-width='1'/></svg>");
-    background-size: 38px 19px; pointer-events: none; }
+  #ground { position: absolute; left: -6000px; top: -4000px; width: 16000px; height: 11000px;
+    background: #5d7345; pointer-events: none; }
+  #hl { position: absolute; width: 56px; height: 28px; display: none; pointer-events: none;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+    background: rgba(255,255,255,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
   .bld { position: absolute; transform: translateY(-100%); cursor: pointer; }
   #log { position: fixed; right: 0; top: 40px; width: 240px; padding: 10px; font-size: 13px;
          max-height: 80vh; overflow-y: auto; background: rgba(43,43,31,.85); z-index: 400; }
@@ -44,7 +46,7 @@
 
 <div id="game" style="display:none">
   <div id="viewport">
-    <div id="world"><div id="ground"></div></div>
+    <div id="world"><div id="ground"></div><div id="hl"></div></div>
   </div>
   <div id="bar"></div>
   <div id="log"></div>
@@ -62,12 +64,12 @@ const DISTRICT = 1;
 
 // --- изометрия ---
 const CELLS = 30;                  // клеток в ряду
-const TW = 38, TH = 19;            // размер ромба клетки (2:1)
+const TW = 56, TH = 28;            // размер ромба клетки — картинка теперь внутри клетки
 const PX = TW / 2, PY = TH / 2;
-const WORLD_SX = CELLS * PX;       // 570 — период мира по горизонтали
-const WORLD_SY = CELLS * PY;       // 285 — по вертикали
+const WORLD_SX = CELLS * PX;       // период мира по горизонтали
+const WORLD_SY = CELLS * PY;       // по вертикали
 const COPIES = [-3, -2, -1, 0, 1, 2, 3]; // копии мира для бесшовных краёв
-const IMG_W = 48;                  // ширина PNG постройки — крутите под размер основы
+const IMG_W = 52;                  // ширина PNG — меньше ширины ромба (56), чтобы не наезжала
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
   mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲', townhall:'🏛️' };
@@ -78,7 +80,7 @@ const imgs = {
 
 let me = null, buildings = [], cells = {};
 let menuAt = null;
-const cam = { u: 15, v: 15, z: 1 }; // камера: u = x−y, v = x+y, z — масштаб
+const cam = { u: 15, v: 15, z: 1.5 }; // стартовый масштаб крупнее
 let curTx = 0, curTy = 0;
 let drag = null;
 
@@ -144,7 +146,7 @@ function renderBar() {
      | Склад: ${inv || 'пусто'}`;
 }
 
-// постройки: 5×5 копий мира, правильное перекрытие по глубине
+// постройки: 5×5 копий мира, перекрытие по глубине
 function renderBuildings() {
   const world = document.getElementById('world');
   world.querySelectorAll('.bld').forEach(el => el.remove());
@@ -171,8 +173,8 @@ function renderBuildings() {
         el.textContent = icons[c.building] || '🏠';
         el.style.left = sx + 'px';
         el.style.top = sy + 'px';
-        el.style.fontSize = '20px';
-        el.style.transform = 'translate(-50%,-80%)';
+        el.style.fontSize = '24px';
+        el.style.transform = 'translate(-50%,-85%)';
         el.style.zIndex = z;
       }
       el.dataset.x = x; el.dataset.y = y;
@@ -208,15 +210,17 @@ vp.addEventListener('mousedown', e => {
   vp.classList.add('dragging');
 });
 window.addEventListener('mousemove', e => {
-  if (!drag) return;
-  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
-  if (drag.moved) {
-    cam.u -= dx / (cam.z * PX);
-    cam.v -= dy / (cam.z * PY);
-    applyCam();
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (drag.moved) {
+      cam.u -= dx / (cam.z * PX);
+      cam.v -= dy / (cam.z * PY);
+      applyCam();
+    }
+    drag.x = e.clientX; drag.y = e.clientY;
   }
-  drag.x = e.clientX; drag.y = e.clientY;
+  showHover(e);
 });
 window.addEventListener('mouseup', e => {
   const wasDrag = drag;
@@ -226,7 +230,39 @@ window.addEventListener('mouseup', e => {
 });
 window.addEventListener('resize', applyCam);
 
-// клик: по постройке — её меню, по траве — считаем клетку математикой
+// координаты клетки по точке экрана
+function cellAt(clientX, clientY) {
+  const wx = (clientX - curTx) / cam.z;
+  const wy = (clientY - curTy) / cam.z;
+  const a = Math.round((wx / PX + wy / PY) / 2); // это x в «сырых» координатах
+  const b = Math.round((wy / PY - wx / PX) / 2);
+  return { fx: a, fy: b,
+    cx: ((a % CELLS) + CELLS) % CELLS,
+    cy: ((b % CELLS) + CELLS) % CELLS };
+}
+
+// подсветка клетки под курсором
+function showHover(e) {
+  const hl = document.getElementById('hl');
+  if (!drag && document.getElementById('game').style.display !== 'none') {
+    const { fx, fy } = cellAt(e.clientX, e.clientY);
+    // копия мира, ближайшая к точке под курсором
+    const wx = (e.clientX - curTx) / cam.z, wy = (e.clientY - curTy) / cam.z;
+    let best = null, bestD = Infinity;
+    for (const p of COPIES) for (const q of COPIES) {
+      const sx = (fx - fy) * PX + (p - q) * WORLD_SX;
+      const sy = (fx + fy) * PY + (p + q) * WORLD_SY;
+      const d = Math.abs(sx - wx) + Math.abs(sy - wy);
+      if (d < bestD) { bestD = d; best = [sx, sy]; }
+    }
+    hl.style.left = (best[0] - TW / 2) + 'px';
+    hl.style.top = (best[1] - TH / 2) + 'px';
+    hl.style.zIndex = 999;
+    hl.style.display = 'block';
+  } else hl.style.display = 'none';
+}
+
+// клик: по постройке — её меню, по траве — клетка из координат
 function handleClick(e) {
   const t = e.target;
   if (t.classList && t.classList.contains('bld')) {
@@ -234,13 +270,8 @@ function handleClick(e) {
     openCellMenu(x, y, cells[x + ':' + y], e);
     return;
   }
-  const wx = (e.clientX - curTx) / cam.z;
-  const wy = (e.clientY - curTy) / cam.z;
-  const x = Math.round((wx / PX + wy / PY) / 2);
-  const y = Math.round((wy / PY - wx / PX) / 2);
-  const cx = ((x % CELLS) + CELLS) % CELLS;
-  const cy = ((y % CELLS) + CELLS) % CELLS;
-  openCellMenu(cx, cy, cells[cx + ':' + cy], e);
+  const c = cellAt(e.clientX, e.clientY);
+  openCellMenu(c.cx, c.cy, cells[c.cx + ':' + c.cy], e);
 }
 
 function openCellMenu(x, y, c, e) {
