@@ -245,7 +245,8 @@ function cellAt(clientX, clientY) {
 // подсветка клетки под курсором
 function showHover(e) {
   const hl = document.getElementById('hl');
-  if (!drag && document.getElementById('game').style.display !== 'none') {
+  const overBld = e.target.classList && e.target.classList.contains('bld');
+  if (!drag && !overBld && document.getElementById('game').style.display !== 'none') {
     const { fx, fy } = cellAt(e.clientX, e.clientY);
     // копия мира, ближайшая к точке под курсором
     const wx = (e.clientX - curTx) / cam.z, wy = (e.clientY - curTy) / cam.z;
