@@ -11,7 +11,9 @@
   #wrap { display:flex; }
   #map { display:grid; grid-template-columns: repeat(30, 26px); gap:1px; padding:8px;
        transform: rotateX(60deg) rotateZ(45deg);
+       transform-style: preserve-3d;
        margin: 250px auto 350px; }
+.cell { transform-style: preserve-3d; }
 .cell img { transform: rotateZ(-45deg) rotateX(-60deg); }
   .cell { width:26px; height:26px; background:#5d7345; font-size:15px;
           display:flex; align-items:center; justify-content:center; cursor:pointer; }
