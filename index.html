@@ -77,6 +77,9 @@ const IMG_W = 59;
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
   mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲' };
+const parseTs = s => new Date(
+  String(s).replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00')
+);
 const imgs = {
   frog_hole_1: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
   frog_hole_2: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
@@ -140,10 +143,10 @@ async function startGame() {
 
   setInterval(() => {
     document.querySelectorAll('.qtime').forEach(el => {
-      const left = (new Date(el.dataset.ready) - Date.now()) / 1000;
+      const left = (parseTs(el.dataset.ready) - Date.now()) / 1000;
       el.textContent = left <= 0 ? 'Готово!' : fmtTime(left);
     });
-    if (queue.some(q => new Date(q.ready_at) <= new Date())) act('do_finish_queue', { d: DISTRICT });
+    if (queue.some(q => parseTs(q.ready_at) <= new Date())) act('do_finish_queue', { d: DISTRICT });
   }, 1000);
 }
 
@@ -239,7 +242,7 @@ function renderBuildings() {
       lab.style.left = sx + 'px';
       lab.style.top = (sy - 34) + 'px';
       lab.dataset.ready = q.ready_at;
-      lab.textContent = fmtTime((new Date(q.ready_at) - Date.now()) / 1000);
+      lab.textContent = fmtTime((parseTs(q.ready_at) - Date.now()) / 1000);
       world.appendChild(lab);
     }
   }
