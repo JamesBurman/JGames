@@ -1,0 +1,190 @@
+!DOCTYPE html
+html lang=ru
+head
+meta charset=utf-8
+titleГномоград 2.0title
+script src=httpscdn.jsdelivr.netnpm@supabasesupabase-js@2script
+style
+  body { font-family sans-serif; margin 0; background #2b2b1f; color #eee; }
+  #bar { displayflex; gap16px; padding8px 12px; background#4a3b2a; font-size14px; }
+  #bar b { color#ffd76e; }
+  #wrap { displayflex; }
+  #map { displaygrid; grid-template-columns repeat(30, 26px); gap1px; padding8px; }
+  .cell { width26px; height26px; background#5d7345; font-size15px;
+          displayflex; align-itemscenter; justify-contentcenter; cursorpointer; }
+  .cell.own { background#8a6d3b; }
+  .cell.foe { background#7a4a4a; cursordefault; }
+  #log { width260px; padding10px; font-size13px; max-height90vh; overflow-yauto; }
+  .ev { margin-bottom6px; opacity.85; }
+  #auth, #nick { max-width320px; margin80px auto; text-aligncenter; }
+  input, select, button { padding6px; margin4px; }
+  button { cursorpointer; background#ffd76e; bordernone; border-radius4px; }
+  #menu { positionfixed; background#4a3b2a; padding10px; border-radius6px; displaynone; }
+style
+head
+body
+
+div id=auth
+  h2Гномоград 2.0h2
+  input id=email placeholder=email
+  input id=pass type=password placeholder=пароль
+  button onclick=auth(true)Регистрацияbutton
+  button onclick=auth(false)Войтиbutton
+div
+
+div id=nick style=displaynone
+  h3Придумайте имя гномаh3
+  input id=nickname placeholder=ник
+  button onclick=register()Начатьbutton
+div
+
+div id=game style=displaynone
+  div id=bardiv
+  div id=wrap
+    div id=mapdiv
+    div id=logdiv
+  div
+div
+
+div id=menudiv
+
+script
+ !!! ВПИШИТЕ СВОИ ЗНАЧЕНИЯ ИЗ SETTINGS - API
+const SUPABASE_URL = 'https://vaqlwwzrtutuzqtjyeon.supabase.co';
+const SUPABASE_KEY = 'sb_secret_JDmxJd1jEe_WCktDVROwGw_rb_uDsBO';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const DISTRICT = 1;
+let me = null, buildings = [], cells = {};
+let menuAt = null;
+
+async function auth(signUp) {
+  const email = document.getElementById('email').value;
+  const pass  = document.getElementById('pass').value;
+  const r = signUp
+     await sb.auth.signUp({ email, password pass })
+     await sb.auth.signInWithPassword({ email, password pass });
+  if (r.error) return alert(r.error.message);
+  const prof = await sb.from('players').select('').eq('id', r.data.user.id).maybeSingle();
+  if (!prof.data) {
+    document.getElementById('auth').style.display = 'none';
+    document.getElementById('nick').style.display = 'block';
+  } else { me = prof.data; startGame(); }
+}
+
+async function register() {
+  const nick = document.getElementById('nickname').value.trim();
+  if (!nick) return;
+  const r = await sb.rpc('register_profile', { nickname nick });
+  if (r.error) return alert(r.error.message + ' (возможно, ник занят)');
+  const prof = await sb.from('players').select('').eq('id', (await sb.auth.getUser()).data.user.id).single();
+  me = prof.data;
+  startGame();
+}
+
+async function startGame() {
+  ['auth','nick'].forEach(id = document.getElementById(id).style.display = 'none');
+  document.getElementById('game').style.display = 'block';
+
+  const bd = await sb.from('buildings').select('');
+  buildings = bd.data;
+
+  await refresh();
+  renderMap();
+  renderBar();
+
+   realtime чужие постройки появляются сразу
+  sb.channel('map' + DISTRICT)
+    .on('postgres_changes', { event '', schema 'public',
+      table 'map_cells', filter 'district=eq.' + DISTRICT },
+      p = { refresh(); })
+    .on('postgres_changes', { event 'INSERT', schema 'public',
+      table 'events' }, p = renderEvents([p.new]))
+    .subscribe();
+}
+
+async function refresh() {
+  const s = await sb.rpc('get_state', { d DISTRICT });
+  if (s.error) return alert(s.error.message);
+  me = s.data.player;
+  cells = {};
+  s.data.cells.forEach(c = cells[c.x + '' + c.y] = c);
+  document.getElementById('log').innerHTML =
+    s.data.events.map(ev = `div class=ev• ${ev.details.building  ev.kind}div`).join('');
+  renderMap(); renderBar();
+}
+
+function renderBar() {
+  const inv = Object.entries(me.inventory  {})
+    .map(([k, v]) = k + '' + v).join(', ');
+  document.getElementById('bar').innerHTML =
+    `b${me.nickname}b  Монеты b${me.coins}b  Энергия ${me.energy}${me.max_energy}
+      XP ${me.xp}  Репутация ${me.reputation}  Ратуша ур.${me.townhall_level}
+      Склад ${inv  'пусто'}`;
+}
+
+function renderMap() {
+  const map = document.getElementById('map');
+  map.innerHTML = '';
+  const icons = { frog_hole_1'🐸', frog_hole_2'🐸', sawmill_1'🪚',
+    mushroom_garden'🍄', turnip_garden'🌱', market'🛒' };
+  for (let y = 0; y  30; y++) for (let x = 0; x  30; x++) {
+    const d = document.createElement('div');
+    d.className = 'cell';
+    const c = cells[x + '' + y];
+    if (c) {
+      d.textContent = icons[c.building]  '🏠';
+      d.className += (c.owner === me.id)  ' own'  ' foe';
+    }
+    d.onclick = (e) = clickCell(x, y, c, e);
+    map.appendChild(d);
+  }
+}
+
+function clickCell(x, y, c, e) {
+  const menu = document.getElementById('menu');
+  if (menuAt) menuAt.style.display = 'none';
+  menu.innerHTML = '';
+
+  if (c && c.owner !== me.id) return;  чужое — пока просто смотрим
+  if (c) {
+    const btn = document.createElement('button');
+    btn.textContent = 'Собрать урожай';
+    btn.onclick = () = act('do_collect', { d DISTRICT, px x, py y });
+    menu.appendChild(btn);
+  } else {
+    buildings.forEach(b = {
+      const btn = document.createElement('button');
+      btn.style.display = 'block';
+      btn.textContent = `${b.name} — ${b.price} мон.` +
+        (Object.keys(b.cost).length  ' + ' + JSON.stringify(b.cost)  '');
+      btn.onclick = () = act('do_build', { d DISTRICT, px x, py y, bcode b.code });
+      menu.appendChild(btn);
+    });
+  }
+  menu.style.left = e.clientX + 10 + 'px';
+  menu.style.top  = e.clientY + 10 + 'px';
+  menu.style.display = 'block';
+  menuAt = menu;
+}
+
+async function act(fn, params) {
+  document.getElementById('menu').style.display = 'none';
+  const r = await sb.rpc(fn, params);
+  if (r.error) return alert(r.error.message);
+  if (r.data) console.log('Получено', r.data);
+  refresh();
+}
+
+function renderEvents(list) {
+  const log = document.getElementById('log');
+  list.forEach(ev = {
+    const d = document.createElement('div');
+    d.className = 'ev';
+    d.textContent = '• ' + (ev.details.building  ev.kind);
+    log.prepend(d);
+  });
+}
+script
+body
+html
