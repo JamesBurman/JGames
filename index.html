@@ -59,7 +59,6 @@
 <div id="menu"></div>
 
 <script>
-// !!! ВПИШИТЕ СВОИ ЗНАЧЕНИЯ ИЗ SETTINGS -> API
 const SUPABASE_URL = 'https://vaqlwwzrtutuzqtjyeon.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_akCSp4T_8Wa5qpI7PxO2_A_5OSNAgah';
 
@@ -77,7 +76,7 @@ const COPIES = [-3, -2, -1, 0, 1, 2, 3];
 const IMG_W = 59;
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
-  mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲', townhall:'🏛️' };
+  mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲' };
 const imgs = {
   frog_hole_1: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
   frog_hole_2: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
@@ -88,6 +87,7 @@ const imgs = {
 
 let me = null, buildings = [], cells = {}, queue = [];
 let menuAt = null;
+let camInit = false;                    // камеру наводим на ратушу один раз
 const cam = { u: 15, v: 15, z: 1.5 };
 let curTx = 0, curTy = 0;
 let drag = null;
@@ -138,7 +138,6 @@ async function startGame() {
       table: 'events' }, p => renderEvents([p.new]))
     .subscribe();
 
-  // таймер строек: обновляем отсчёт и завершаем готовые
   setInterval(() => {
     document.querySelectorAll('.qtime').forEach(el => {
       const left = (new Date(el.dataset.ready) - Date.now()) / 1000;
@@ -159,16 +158,26 @@ async function refresh() {
   if (s.error) return alert(s.error.message);
   me = s.data.player;
   cells = {};
-  s.data.cells.forEach(c => cells[c.x + ':' + y_of(c)] = c);
+  s.data.cells.forEach(c => cells[c.x + ':' + c.y] = c);
   const q = await sb.from('build_queue').select('*').eq('district', DISTRICT);
   queue = q.data || [];
   document.getElementById('log').innerHTML =
     s.data.events.map(ev => `<div class="ev">• ${ev.details?.building || ev.kind}</div>`).join('');
-  renderBuildings(); renderBar(); applyCam();
+  renderBuildings(); renderBar();
+  if (!camInit) centerOnTownhall();
+  applyCam();
 }
 
-// map_cells может называть координаты по-разному — подстраховка
-function y_of(c) { return c.y !== undefined ? c.y : c.py; }
+// камера по умолчанию — на ратушу (или место её стройки)
+function centerOnTownhall() {
+  const th = Object.values(cells).find(c => (c.building || '').startsWith('townhall'))
+          || queue.find(q => (q.code || '').startsWith('townhall'));
+  if (th) {
+    cam.u = ((th.x - th.y) % CELLS + CELLS) % CELLS;
+    cam.v = ((th.x + th.y) % CELLS + CELLS) % CELLS;
+  }
+  camInit = true;
+}
 
 function renderBar() {
   const inv = Object.entries(me.inventory || {})
@@ -184,7 +193,29 @@ function renderBar() {
 function renderBuildings() {
   const world = document.getElementById('world');
   world.querySelectorAll('.bld, .qtime').forEach(el => el.remove());
-  const put = (el, sx, sy, z) => { el.style.zIndex = z; el.dataset.x = el.dataset.x; world.appendChild(el); };
+
+  const draw = (code, x, y, sx, sy, z, ghost) => {
+    const img = imgs[code];
+    let el;
+    if (img) {
+      el = document.createElement('img');
+      el.src = img; el.className = 'bld';
+      el.style.left = (sx - IMG_W / 2) + 'px';
+      el.style.top = (sy + TH / 2) + 'px';
+      el.style.width = IMG_W + 'px';
+    } else {
+      el = document.createElement('div');
+      el.className = 'bld';
+      el.textContent = icons[code] || '🏛️';
+      el.style.left = sx + 'px'; el.style.top = sy + 'px';
+      el.style.fontSize = '24px';
+      el.style.transform = 'translate(-50%,-85%)';
+    }
+    if (ghost) el.style.opacity = '.5';
+    el.style.zIndex = z;
+    el.dataset.x = x; el.dataset.y = y;
+    world.appendChild(el);
+  };
 
   for (const key in cells) {
     const c = cells[key];
@@ -192,50 +223,17 @@ function renderBuildings() {
     for (const a of COPIES) for (const b of COPIES) {
       const sx = (x - y) * PX + (a - b) * WORLD_SX;
       const sy = (x + y) * PY + (a + b) * WORLD_SY;
-      const z = 1000 + (x + y) + CELLS * (a + b);
-      const img = imgs[c.building];
-      if (img) {
-        const el = document.createElement('img');
-        el.src = img; el.className = 'bld';
-        el.style.left = (sx - IMG_W / 2) + 'px';
-        el.style.top = (sy + TH / 2) + 'px';
-        el.style.width = IMG_W + 'px';
-        el.style.zIndex = z;
-        el.dataset.x = x; el.dataset.y = y;
-        world.appendChild(el);
-      } else {
-        const el = document.createElement('div');
-        el.className = 'bld';
-        el.textContent = icons[c.building] || '🏠';
-        el.style.left = sx + 'px'; el.style.top = sy + 'px';
-        el.style.fontSize = '24px';
-        el.style.transform = 'translate(-50%,-85%)';
-        el.style.zIndex = z;
-        el.dataset.x = x; el.dataset.y = y;
-        world.appendChild(el);
-      }
+      draw(c.building, x, y, sx, sy, 1000 + (x + y) + CELLS * (a + b), false);
     }
   }
 
-  // стройки: заглушка для новых, отсчёт времени сверху
   for (const q of queue) {
     const x = q.x, y = q.y;
     for (const a of COPIES) for (const b of COPIES) {
       const sx = (x - y) * PX + (a - b) * WORLD_SX;
       const sy = (x + y) * PY + (a + b) * WORLD_SY;
       const z = 1000 + (x + y) + CELLS * (a + b);
-      if (!q.prev_code) { // новая постройка — видим заглушку
-        const el = document.createElement('div');
-        el.className = 'bld';
-        el.textContent = icons[q.code] || '🏛️';
-        el.style.left = sx + 'px'; el.style.top = sy + 'px';
-        el.style.fontSize = '24px';
-        el.style.transform = 'translate(-50%,-85%)';
-        el.style.opacity = '.5';
-        el.style.zIndex = z;
-        el.dataset.x = x; el.dataset.y = y;
-        world.appendChild(el);
-      }
+      if (!q.prev_code) draw(q.code, x, y, sx, sy, z, true); // заглушка новой стройки
       const lab = document.createElement('div');
       lab.className = 'qtime';
       lab.style.left = sx + 'px';
@@ -310,9 +308,9 @@ function showHover(e) {
     const c = cellAt(e.clientX, e.clientY);
     const wx = (e.clientX - curTx) / cam.z, wy = (e.clientY - curTy) / cam.z;
     let best = null, bestD = Infinity;
-    for (const p of COPIES) for (const q of COPIES) {
-      const sx = (c.cx - c.cy) * PX + (p - q) * WORLD_SX;
-      const sy = (c.cx + c.cy) * PY + (p + q) * WORLD_SY;
+    for (const p of COPIES) for (const cp of COPIES) {
+      const sx = (c.cx - c.cy) * PX + (p - cp) * WORLD_SX;
+      const sy = (c.cx + c.cy) * PY + (p + cp) * WORLD_SY;
       const d = Math.abs(sx - wx) + Math.abs(sy - wy);
       if (d < bestD) { bestD = d; best = [sx, sy]; }
     }
@@ -351,20 +349,17 @@ function openCellMenu(x, y, c, e) {
       btn.onclick = () => act('do_collect', { d: DISTRICT, px: x, py: y });
       menu.appendChild(btn);
     }
-    // ратуша: улучшение
-    if ((c.building || '').startsWith('townhall')) {
-      if (!qb) {
-        const lvl = townLvl(c.building);
-        const next = buildings.find(b => b.code === 'townhall_' + (lvl + 1));
-        if (next) {
-          const btn = document.createElement('button');
-          btn.style.display = 'block';
-          btn.textContent = `Улучшить до ур.${lvl + 1} — ${next.price} мон.`
-            + (Object.keys(next.cost || {}).length ? ' + ' + JSON.stringify(next.cost) : '')
-            + ` (гномы: ${next.gnomes}, ${fmtTime(next.build_time)})`;
-          btn.onclick = () => act('do_upgrade_townhall', { d: DISTRICT, px: x, py: y });
-          menu.appendChild(btn);
-        }
+    if ((c.building || '').startsWith('townhall') && !qb) {
+      const lvl = townLvl(c.building);
+      const next = buildings.find(b => b.code === 'townhall_' + (lvl + 1));
+      if (next) {
+        const btn = document.createElement('button');
+        btn.style.display = 'block';
+        btn.textContent = `Улучшить до ур.${lvl + 1} — ${next.price} мон.`
+          + (Object.keys(next.cost || {}).length ? ' + ' + JSON.stringify(next.cost) : '')
+          + ` (гномы: ${next.gnomes}, ${fmtTime(next.build_time)})`;
+        btn.onclick = () => act('do_upgrade_townhall', { d: DISTRICT, px: x, py: y });
+        menu.appendChild(btn);
       }
     }
     const btn2 = document.createElement('button');
@@ -378,7 +373,6 @@ function openCellMenu(x, y, c, e) {
     p.textContent = '⏳ Здесь идёт стройка';
     menu.appendChild(p);
   } else if (!hasTownhall()) {
-    // первая постройка — только ратуша
     const b1 = buildings.find(b => b.code === 'townhall_1');
     const btn = document.createElement('button');
     btn.style.display = 'block';
@@ -391,345 +385,12 @@ function openCellMenu(x, y, c, e) {
       btn.style.display = 'block';
       btn.textContent = `${b.name} — ${b.price} мон.` +
         (b.cost && Object.keys(b.cost).length ? ' + ' + JSON.stringify(b.cost) : '');
-      btn.onclick = () => act('do_build', { d: DISTRICT, px: x, py: y, bcode: b.code });
+        btn.onclick = () => act('do_build', { d: DISTRICT, px: x, py: y, bcode: b.code });
       menu.appendChild(btn);
     });
   }
   menu.style.left = Math.min(e.clientX, innerWidth - 260) + 'px';
   menu.style.top = Math.min(e.clientY, innerHeight - 160) + 'px';
-  menu.style.display = 'block';
-  menuAt = menu;
-}
-
-async function act(fn, params) {
-  document.getElementById('menu').style.display = 'none';
-  const r = await sb.rpc(fn, params);
-  if (r.error) return alert(r.error.message);
-  if (r.data) console.log('Получено:', r.data);
-  refresh();
-}
-
-function renderEvents(list) {
-  const log = document.getElementById('log');
-  list.forEach(ev => {
-    const d = document.createElement('div');
-    d.className = 'ev';
-    d.textContent = '• ' + (ev.details?.building || ev.kind);
-    log.prepend(d);
-  });
-}
-</script>
-</body>
-</html>
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<title>Гномоград 2.0</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<style>
-  body { font-family: sans-serif; margin: 0; background: #2b2b1f; color: #eee; overflow: hidden; }
-  #bar { position: fixed; top: 0; left: 0; right: 0; display: flex; gap: 16px; padding: 8px 12px;
-         background: #4a3b2a; font-size: 14px; z-index: 500; }
-  #bar b { color: #ffd76e; }
-  #viewport { position: fixed; inset: 0; overflow: hidden; cursor: grab; }
-  #viewport.dragging { cursor: grabbing; }
-  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-  #ground { position: absolute; left: -6000px; top: -4000px; width: 16000px; height: 11000px;
-    background: #5d7345; pointer-events: none; }
-  #hl { position: absolute; width: 56px; height: 28px; display: none; pointer-events: none;
-    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
-    background: rgba(255,255,255,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
-  .bld { position: absolute; transform: translateY(-100%); cursor: pointer; }
-  .bld:hover { filter: drop-shadow(0 0 3px #ffd76e) drop-shadow(0 0 2px #ffd76e); }
-  #log { position: fixed; right: 0; top: 40px; width: 240px; padding: 10px; font-size: 13px;
-         max-height: 80vh; overflow-y: auto; background: rgba(43,43,31,.85); z-index: 400; }
-  .ev { margin-bottom: 6px; opacity: .85; }
-  #auth, #nick { max-width: 320px; margin: 80px auto; text-align: center; }
-  input, select, button { padding: 6px; margin: 4px; }
-  button { cursor: pointer; background: #ffd76e; border: none; border-radius: 4px; }
-  #menu { position: fixed; background: #4a3b2a; padding: 10px; border-radius: 6px;
-          display: none; z-index: 1000; }
-</style>
-</head>
-<body>
-
-<div id="auth">
-  <h2>Гномоград 2.0</h2>
-  <input id="email" placeholder="email">
-  <input id="pass" type="password" placeholder="пароль">
-  <button onclick="auth(true)">Регистрация</button>
-  <button onclick="auth(false)">Войти</button>
-</div>
-
-<div id="nick" style="display:none">
-  <h3>Придумайте имя гнома</h3>
-  <input id="nickname" placeholder="ник">
-  <button onclick="register()">Начать</button>
-</div>
-
-<div id="game" style="display:none">
-  <div id="viewport">
-    <div id="world"><div id="ground"></div><div id="hl"></div></div>
-  </div>
-  <div id="bar"></div>
-  <div id="log"></div>
-</div>
-
-<div id="menu"></div>
-
-<script>
-// !!! ВПИШИТЕ СВОИ ЗНАЧЕНИЯ ИЗ SETTINGS -> API
-const SUPABASE_URL = 'https://vaqlwwzrtutuzqtjyeon.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_akCSp4T_8Wa5qpI7PxO2_A_5OSNAgah';
-
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const DISTRICT = 1;
-
-// --- изометрия ---
-const CELLS = 30;                  // клеток в ряду
-const TW = 56, TH = 28;            // размер ромба клетки — картинка теперь внутри клетки
-const PX = TW / 2, PY = TH / 2;
-const WORLD_SX = CELLS * PX;       // период мира по горизонтали
-const WORLD_SY = CELLS * PY;       // по вертикали
-const COPIES = [-3, -2, -1, 0, 1, 2, 3]; // копии мира для бесшовных краёв
-const IMG_W = 59;                  // ширина PNG = ширине ромба: постройки встают вплотную
-
-const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
-  mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲', townhall:'🏛️' };
-const imgs = {
-  frog_hole_1: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png',
-  frog_hole_2: 'https://raw.githubusercontent.com/JamesBurman/JGames/main/frog_hole_1.png'
-};
-
-let me = null, buildings = [], cells = {};
-let menuAt = null;
-const cam = { u: 15, v: 15, z: 1.5 }; // стартовый масштаб крупнее
-let curTx = 0, curTy = 0;
-let drag = null;
-
-async function auth(signUp) {
-  const email = document.getElementById('email').value;
-  const pass  = document.getElementById('pass').value;
-  const r = signUp
-    ? await sb.auth.signUp({ email, password: pass })
-    : await sb.auth.signInWithPassword({ email, password: pass });
-  if (r.error) return alert(r.error.message);
-  const prof = await sb.from('players').select('*').eq('id', r.data.user.id).maybeSingle();
-  if (!prof.data) {
-    document.getElementById('auth').style.display = 'none';
-    document.getElementById('nick').style.display = 'block';
-  } else { me = prof.data; startGame(); }
-}
-
-async function register() {
-  const nick = document.getElementById('nickname').value.trim();
-  if (!nick) return;
-  const r = await sb.rpc('register_profile', { nickname: nick });
-  if (r.error) return alert(r.error.message + ' (возможно, ник занят)');
-  const prof = await sb.from('players').select('*').eq('id', (await sb.auth.getUser()).data.user.id).single();
-  me = prof.data;
-  startGame();
-}
-
-async function startGame() {
-  ['auth','nick'].forEach(id => document.getElementById(id).style.display = 'none');
-  document.getElementById('game').style.display = 'block';
-
-  const bd = await sb.from('buildings').select('*');
-  buildings = bd.data || [];
-
-  await refresh();
-
-  sb.channel('map' + DISTRICT)
-    .on('postgres_changes', { event: '*', schema: 'public',
-      table: 'map_cells', filter: 'district=eq.' + DISTRICT },
-      p => { refresh(); })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public',
-      table: 'events' }, p => renderEvents([p.new]))
-    .subscribe();
-}
-
-async function refresh() {
-  const s = await sb.rpc('get_state', { d: DISTRICT });
-  if (s.error) return alert(s.error.message);
-  me = s.data.player;
-  cells = {};
-  s.data.cells.forEach(c => cells[c.x + ':' + c.y] = c);
-  document.getElementById('log').innerHTML =
-    s.data.events.map(ev => `<div class="ev">• ${ev.details?.building || ev.kind}</div>`).join('');
-  renderBuildings(); renderBar(); applyCam();
-}
-
-function renderBar() {
-  const inv = Object.entries(me.inventory || {})
-    .map(([k, v]) => k + ':' + v).join(', ');
-  document.getElementById('bar').innerHTML =
-    `<b>${me.nickname}</b> | Монеты: <b>${me.coins}</b> | Энергия: ${me.energy}/${me.max_energy}
-     | XP: ${me.xp} | Репутация: ${me.reputation} | Ратуша: ур.${me.townhall_level}
-     | Склад: ${inv || 'пусто'}`;
-}
-
-// постройки: 5×5 копий мира, перекрытие по глубине
-function renderBuildings() {
-  const world = document.getElementById('world');
-  world.querySelectorAll('.bld').forEach(el => el.remove());
-  for (const key in cells) {
-    const c = cells[key];
-    const [x, y] = key.split(':').map(Number);
-    for (const a of COPIES) for (const b of COPIES) {
-      const sx = (x - y) * PX + (a - b) * WORLD_SX;
-      const sy = (x + y) * PY + (a + b) * WORLD_SY;
-      const z = 1000 + (x + y) + CELLS * (a + b);
-      let el;
-      const img = imgs[c.building];
-      if (img) {
-        el = document.createElement('img');
-        el.src = img;
-        el.className = 'bld';
-        el.style.left = (sx - IMG_W / 2) + 'px';
-        el.style.top = (sy + TH / 2) + 'px';
-        el.style.width = IMG_W + 'px';
-        el.style.zIndex = z;
-      } else {
-        el = document.createElement('div');
-        el.className = 'bld';
-        el.textContent = icons[c.building] || '🏠';
-        el.style.left = sx + 'px';
-        el.style.top = sy + 'px';
-        el.style.fontSize = '24px';
-        el.style.transform = 'translate(-50%,-85%)';
-        el.style.zIndex = z;
-      }
-      el.dataset.x = x; el.dataset.y = y;
-      world.appendChild(el);
-    }
-  }
-}
-
-// --- камера ---
-function applyCam() {
-  cam.u = ((cam.u % CELLS) + CELLS) % CELLS;
-  cam.v = ((cam.v % CELLS) + CELLS) % CELLS;
-  curTx = innerWidth / 2 - cam.z * cam.u * PX;
-  curTy = innerHeight / 2 - cam.z * cam.v * PY;
-  document.getElementById('world').style.transform =
-    `translate(${curTx}px,${curTy}px) scale(${cam.z})`;
-}
-
-const vp = document.getElementById('viewport');
-vp.addEventListener('wheel', e => {
-  e.preventDefault();
-  const nz = Math.min(2.5, Math.max(0.4, cam.z * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
-  const wx = (e.clientX - curTx) / cam.z;
-  const wy = (e.clientY - curTy) / cam.z;
-  cam.z = nz;
-  cam.u = wx / PX + (innerWidth / 2 - e.clientX) / (nz * PX);
-  cam.v = wy / PY + (innerHeight / 2 - e.clientY) / (nz * PY);
-  applyCam();
-}, { passive: false });
-
-vp.addEventListener('mousedown', e => {
-  drag = { x: e.clientX, y: e.clientY, moved: false };
-  vp.classList.add('dragging');
-});
-window.addEventListener('mousemove', e => {
-  if (drag) {
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
-    if (drag.moved) {
-      cam.u -= dx / (cam.z * PX);
-      cam.v -= dy / (cam.z * PY);
-      applyCam();
-    }
-    drag.x = e.clientX; drag.y = e.clientY;
-  }
-  showHover(e);
-});
-window.addEventListener('mouseup', e => {
-  const wasDrag = drag;
-  drag = null;
-  vp.classList.remove('dragging');
-  if (wasDrag && !wasDrag.moved) handleClick(e);
-});
-window.addEventListener('resize', applyCam);
-
-// координаты клетки по точке экрана
-function cellAt(clientX, clientY) {
-  const wx = (clientX - curTx) / cam.z;
-  const wy = (clientY - curTy) / cam.z;
-  const a = Math.round((wx / PX + wy / PY) / 2); // это x в «сырых» координатах
-  const b = Math.round((wy / PY - wx / PX) / 2);
-  return { fx: a, fy: b,
-    cx: ((a % CELLS) + CELLS) % CELLS,
-    cy: ((b % CELLS) + CELLS) % CELLS };
-}
-
-// подсветка клетки под курсором
-function showHover(e) {
-  const hl = document.getElementById('hl');
-  const overBld = e.target.classList && e.target.classList.contains('bld');
-  if (!drag && !overBld && document.getElementById('game').style.display !== 'none') {
-    const { fx, fy } = cellAt(e.clientX, e.clientY);
-    // копия мира, ближайшая к точке под курсором
-    const wx = (e.clientX - curTx) / cam.z, wy = (e.clientY - curTy) / cam.z;
-    let best = null, bestD = Infinity;
-    for (const p of COPIES) for (const q of COPIES) {
-      const sx = (fx - fy) * PX + (p - q) * WORLD_SX;
-      const sy = (fx + fy) * PY + (p + q) * WORLD_SY;
-      const d = Math.abs(sx - wx) + Math.abs(sy - wy);
-      if (d < bestD) { bestD = d; best = [sx, sy]; }
-    }
-    hl.style.left = (best[0] - TW / 2) + 'px';
-    hl.style.top = (best[1] - TH / 2) + 'px';
-    hl.style.zIndex = 999;
-    hl.style.display = 'block';
-  } else hl.style.display = 'none';
-}
-
-// клик: по постройке — её меню, по траве — клетка из координат
-function handleClick(e) {
-  const t = e.target;
-  if (t.classList && t.classList.contains('bld')) {
-    const x = +t.dataset.x, y = +t.dataset.y;
-    openCellMenu(x, y, cells[x + ':' + y], e);
-    return;
-  }
-  const c = cellAt(e.clientX, e.clientY);
-  openCellMenu(c.cx, c.cy, cells[c.cx + ':' + c.cy], e);
-}
-
-function openCellMenu(x, y, c, e) {
-  const menu = document.getElementById('menu');
-  if (menuAt) menuAt.style.display = 'none';
-  menu.innerHTML = '';
-  if (c && c.owner !== me.id) return; // чужое — пока просто смотрим
-  if (c) {
-    const bdef = buildings.find(b => b.code === c.building);
-    const canCollect = bdef && ((bdef.produces && Object.keys(bdef.produces).length > 0) || bdef.gives_coins > 0);
-    if (canCollect) {
-      const btn = document.createElement('button');
-      btn.textContent = 'Собрать урожай';
-      btn.onclick = () => act('do_collect', { d: DISTRICT, px: x, py: y });
-      menu.appendChild(btn);
-    }
-    const btn2 = document.createElement('button');
-    btn2.style.display = 'block';
-    btn2.textContent = 'Снести постройку';
-    btn2.onclick = () => act('do_remove', { d: DISTRICT, px: x, py: y });
-    menu.appendChild(btn2);
-  } else {
-    buildings.forEach(b => {
-      const btn = document.createElement('button');
-      btn.style.display = 'block';
-      btn.textContent = `${b.name} — ${b.price} мон.` +
-        (b.cost && Object.keys(b.cost).length ? ' + ' + JSON.stringify(b.cost) : '');
-      btn.onclick = () => act('do_build', { d: DISTRICT, px: x, py: y, bcode: b.code });
-      menu.appendChild(btn);
-    });
-  }
-  menu.style.left = Math.min(e.clientX, innerWidth - 230) + 'px';
-  menu.style.top = Math.min(e.clientY, innerHeight - 130) + 'px';
   menu.style.display = 'block';
   menuAt = menu;
 }
