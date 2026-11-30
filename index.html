@@ -18,6 +18,7 @@
     clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
     background: rgba(255,255,255,.22); box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
   .bld { position: absolute; transform: translateY(-100%); cursor: pointer; }
+  .bld:hover { filter: drop-shadow(0 0 3px #ffd76e) drop-shadow(0 0 2px #ffd76e); }
   #log { position: fixed; right: 0; top: 40px; width: 240px; padding: 10px; font-size: 13px;
          max-height: 80vh; overflow-y: auto; background: rgba(43,43,31,.85); z-index: 400; }
   .ev { margin-bottom: 6px; opacity: .85; }
@@ -69,7 +70,7 @@ const PX = TW / 2, PY = TH / 2;
 const WORLD_SX = CELLS * PX;       // период мира по горизонтали
 const WORLD_SY = CELLS * PY;       // по вертикали
 const COPIES = [-3, -2, -1, 0, 1, 2, 3]; // копии мира для бесшовных краёв
-const IMG_W = 56;                  // ширина PNG = ширине ромба: постройки встают вплотную
+const IMG_W = 62;                  // ширина PNG = ширине ромба: постройки встают вплотную
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
   mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲', townhall:'🏛️' };
@@ -164,7 +165,7 @@ function renderBuildings() {
         el.src = img;
         el.className = 'bld';
         el.style.left = (sx - IMG_W / 2) + 'px';
-        el.style.top = (sy + TH / 2 + 4) + 'px';
+        el.style.top = (sy + TH / 2) + 'px';
         el.style.width = IMG_W + 'px';
         el.style.zIndex = z;
       } else {
