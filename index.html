@@ -190,12 +190,16 @@ function centerOnTownhall() {
 function renderBar() {
   const inv = Object.entries(me.inventory || {})
     .map(([k, v]) => k + ':' + v).join(', ');
+  const thLvl = townLvl((Object.values(cells).find(c => (c.building || '').startsWith('townhall')) || {}).building) || 0;
+  const slots = 5 * thLvl;
+  const used = Object.values(cells).filter(c => !(c.building || '').startsWith('townhall')).length;
   const busy = me.busy_gnomes || 0;
   document.getElementById('bar').innerHTML =
     `<b>${me.nickname}</b> | Монеты: <b>${me.coins}</b> | Энергия: ${me.energy}/${me.max_energy}
      | Гномы: свободно ${GNOMES_MAX - busy}/${GNOMES_MAX}
      | XP: ${me.xp} | Репутация: ${me.reputation}
-     | Склад: ${inv || 'пусто'}`;
+     | Склад: ${inv || 'пусто'}
+     | Слоты: ${used}/${slots}`;
 }
 
 function renderBuildings() {
