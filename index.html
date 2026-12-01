@@ -74,7 +74,7 @@ const WORLD_SX = CELLS * PX;
 const WORLD_SY = CELLS * PY;
 const COPIES = [-3, -2, -1, 0, 1, 2, 3];
 const IMG_W = 59;
-const IMG_SIZES = { townhall_1: 118, townhall_2: 118, townhall_3: 118 };
+const IMG_SIZES = { townhall_1: 88, townhall_2: 88, townhall_3: 88 };
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
   mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲' };
@@ -386,6 +386,10 @@ function openCellMenu(x, y, c, e) {
     p.textContent = '⏳ Здесь идёт стройка';
     menu.appendChild(p);
   } else if (!hasTownhall()) {
+    const t = document.createElement('div');
+    t.style.cssText = 'font-size:13px;margin-bottom:6px;color:#ffd76e';
+    t.textContent = '🌆 Основайте город — постройте ратушу';
+    menu.appendChild(t);
     const b1 = buildings.find(b => b.code === 'townhall_1');
     const btn = document.createElement('button');
     btn.style.display = 'block';
@@ -402,8 +406,8 @@ function openCellMenu(x, y, c, e) {
       menu.appendChild(btn);
     });
   }
-  menu.style.left = Math.min(e.clientX, innerWidth - 260) + 'px';
-  menu.style.top = Math.min(e.clientY, innerHeight - 160) + 'px';
+  menu.style.left = Math.min(e.clientX + 16, innerWidth - 270) + 'px';
+  menu.style.top = Math.min(e.clientY + 16, innerHeight - 170) + 'px';
   menu.style.display = 'block';
   menuAt = menu;
 }
