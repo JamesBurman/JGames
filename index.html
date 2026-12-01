@@ -74,6 +74,7 @@ const WORLD_SX = CELLS * PX;
 const WORLD_SY = CELLS * PY;
 const COPIES = [-3, -2, -1, 0, 1, 2, 3];
 const IMG_W = 59;
+const IMG_SIZES = { townhall_1: 118, townhall_2: 118, townhall_3: 118 };
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
   mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲' };
@@ -160,6 +161,10 @@ async function refresh() {
   const s = await sb.rpc('get_state', { d: DISTRICT });
   if (s.error) return alert(s.error.message);
   me = s.data.player;
+  if (!me.id) {
+    const u = await sb.auth.getUser();
+    me.id = u.data.user.id;
+  }
   cells = {};
   s.data.cells.forEach(c => cells[c.x + ':' + c.y] = c);
   const q = await sb.from('build_queue').select('*').eq('district', DISTRICT);
@@ -201,11 +206,12 @@ function renderBuildings() {
     const img = imgs[code];
     let el;
     if (img) {
+      const w = IMG_SIZES[code] || IMG_W;
       el = document.createElement('img');
       el.src = img; el.className = 'bld';
-      el.style.left = (sx - IMG_W / 2) + 'px';
+      el.style.left = (sx - w / 2) + 'px';
       el.style.top = (sy + TH / 2) + 'px';
-      el.style.width = IMG_W + 'px';
+      el.style.width = w + 'px';
     } else {
       el = document.createElement('div');
       el.className = 'bld';
