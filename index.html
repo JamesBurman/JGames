@@ -74,7 +74,8 @@ const WORLD_SX = CELLS * PX;
 const WORLD_SY = CELLS * PY;
 const COPIES = [-3, -2, -1, 0, 1, 2, 3];
 const IMG_W = 59;
-const IMG_SIZES = { townhall_1: 48, townhall_2: 48, townhall_3: 48 };
+const IMG_SIZES  = { townhall_1: 80, townhall_2: 80, townhall_3: 80 };
+const IMG_SHIFT  = { townhall_1: 12, townhall_2: 12, townhall_3: 12 };
 
 const icons = { frog_hole_1:'🐸', frog_hole_2:'🐸', sawmill_1:'🪚',
   mushroom_garden:'🍄', turnip_garden:'🌱', market:'🛒', forest:'🌲' };
@@ -213,7 +214,7 @@ function renderBuildings() {
       const w = IMG_SIZES[code] || IMG_W;
       el = document.createElement('img');
       el.src = img; el.className = 'bld';
-      el.style.left = (sx - w / 2) + 'px';
+      el.style.left = (sx - w / 2 + (IMG_SHIFT[code] || 0)) + 'px';
       el.style.top = (sy + TH / 2) + 'px';
       el.style.width = w + 'px';
     } else {
